@@ -16,7 +16,10 @@ button.s{background:transparent;color:var(--ac)}button.d{background:transparent;
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row input{flex:1 1 200px}
 table{width:100%;border-collapse:collapse;margin-top:12px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid var(--ln);overflow-wrap:anywhere}th{font-weight:600;font-size:12px;color:var(--mut)}
 .tw{overflow-x:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;align-items:end}.grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mut)}.grid input,.grid select{width:100%}
-#pwbox{margin:14px 0 0;padding:14px 16px;border:1px solid var(--ok);border-radius:8px;background:color-mix(in srgb,var(--ok) 10%,var(--sf))}#pwbox code{font:600 16px ui-monospace,monospace;letter-spacing:.5px;user-select:all}
+#pwdlg{width:min(520px,94vw);border:1px solid var(--ln);border-radius:10px;padding:24px 26px;background:var(--sf);color:var(--ink)}#pwdlg::backdrop{background:rgba(11,37,48,.5)}
+#pwdlg h2{margin:0 0 10px;font-size:19px}#pwdlg h2.ok{color:var(--ok)}#pwdlg h2.ko{color:var(--ko)}
+#pwdlg .pw{display:block;margin:10px 0 14px;padding:14px;border:1px dashed var(--ok);border-radius:8px;text-align:center;font:600 22px ui-monospace,monospace;letter-spacing:1px;user-select:all;background:color-mix(in srgb,var(--ok) 8%,var(--sf))}
+#pwdlg .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px}
 td select{padding:4px 6px}td .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}td button{padding:5px 10px;font-size:12px}.warn{color:var(--ko)}#log{white-space:pre-wrap;font:12px ui-monospace,monospace;color:var(--mut);margin-top:10px}a{color:var(--ac)}
 </style></head><body><main>
 <p><a href="/">← Retour à l’application</a></p>
@@ -30,7 +33,7 @@ td select{padding:4px 6px}td .acts{display:flex;gap:6px;flex-wrap:wrap;justify-c
 <label>Rôle<select id="a-r"><option value="staff">staff (équipe)</option><option value="cf">cf (Coste Fermon)</option><option value="admin">admin</option></select></label>
 <label>Mot de passe provisoire<input id="a-p" type="text" autocomplete="off" minlength="10" placeholder="vide = automatique"></label>
 <button id="a-go">Créer l’accès</button></form>
-<div id="pwbox" hidden></div>
+<dialog id="pwdlg" aria-labelledby="pw-t"></dialog>
 <p class="m" id="fnwarn" hidden></p>
 <div class="tw"><table><thead><tr><th>E-mail</th><th>Nom</th><th>Rôle</th><th>Dernière connexion</th><th></th></tr></thead><tbody id="mem"></tbody></table></div>
 </section>

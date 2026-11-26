@@ -18,8 +18,9 @@
     if (error) {
       let m = error.message, st = error.context && error.context.status;
       try { const j = await error.context.json(); m = j.error || j.message || m; } catch (_) {}
-      if (st === 404 || error.name === 'FunctionsFetchError' || error.name === 'FunctionsRelayError') { FN = false; m = 'fonction admin-users non installée ou mal réglée (voir GUIDE.md, étape 6 bis)'; }
-      throw new Error(m);
+      const infra = st === 404 || error.name === 'FunctionsFetchError' || error.name === 'FunctionsRelayError';
+      if (infra) { FN = false; m = st === 404 ? 'fonction de gestion des comptes introuvable (voir GUIDE.md, étape 6 bis)' : 'fonction de gestion des comptes injoignable pour le moment'; }
+      const x = new Error(m); x.infra = infra; throw x;
     }
     return data;
   }
@@ -43,14 +44,40 @@
     }).join('');
     if (U) { const orphan = Object.keys(U).filter(e => !M.some(m => m.email === e)); if (orphan.length) $('#mem').insertAdjacentHTML('beforeend', orphan.map(e => `<tr><td>${esc(e)}</td><td colspan="2" class="m">compte sans accès à l’application</td><td>${fdt(U[e].last)}</td><td><div class="acts"><button class="d" data-rm="${esc(e)}">Supprimer le compte</button></div></td></tr>`).join('')); }
   }
+  /* Fenêtre pop-up unique pour tous les résultats (mot de passe, compte existant, erreur). */
+  function popup(html) {
+    const d = $('#pwdlg'); d.innerHTML = html;
+    if (!d.open) d.showModal();
+    const x = d.querySelector('[data-close]'); if (x) x.onclick = () => d.close();
+    return d;
+  }
   function showPw(email, pw, title) {
-    const b = $('#pwbox'); b.hidden = false;
     const site = location.origin + '/';
-    b.innerHTML = `<b>${esc(title)}</b><br>${esc(email)} · mot de passe provisoire : <code>${esc(pw)}</code>
-      <div class="row" style="margin-top:10px"><button type="button" class="s" id="pw-cp">Copier le message à envoyer</button><button type="button" class="s" id="pw-x">Masquer</button></div>
-      <p class="m" style="margin:8px 0 0">Il ne sera plus affiché ensuite. Envoyez l’adresse par e-mail et le mot de passe par un autre canal (SMS, téléphone). La personne le change au premier usage (bouton « Mot de passe » en bas à gauche).</p>`;
-    $('#pw-cp').onclick = () => navigator.clipboard.writeText(`Bonjour,\n\nVotre accès à Planet’Claim (suivi des sinistres) est prêt.\nAdresse : ${site}\nIdentifiant : ${email}\nMot de passe provisoire : ${pw}\n\nMerci de le changer dès la première connexion (bouton « Mot de passe » en bas à gauche).`).then(() => ($('#pw-cp').textContent = 'Copié ✓'));
-    $('#pw-x').onclick = () => { b.hidden = true; b.innerHTML = ''; };
+    const msg = `Bonjour,\n\nVotre accès à Planet’Claim (suivi des sinistres) est prêt.\nAdresse : ${site}\nIdentifiant : ${email}\nMot de passe provisoire : ${pw}\n\nMerci de le changer dès la première connexion (bouton « Mot de passe » en bas à gauche).`;
+    const d = popup(`<h2 class="ok" id="pw-t">✓ ${esc(title)}</h2>
+      <p>${esc(email)}</p><p class="m" style="margin:0">Mot de passe provisoire :</p>
+      <code class="pw" id="pw-v">${esc(pw)}</code>
+      <p class="m">Il ne sera plus affiché après fermeture. Envoyez l’adresse par e-mail et le mot de passe par un autre canal (SMS, téléphone). La personne le change au premier usage (bouton « Mot de passe » en bas à gauche).</p>
+      <div class="acts"><button type="button" class="s" id="pw-cp1">Copier le mot de passe</button><button type="button" class="s" id="pw-cp">Copier le message à envoyer</button><button type="button" data-close>J’ai noté, fermer</button></div>`);
+    const cp = (id, txt) => { d.querySelector(id).onclick = e => navigator.clipboard.writeText(txt).then(() => (e.target.textContent = 'Copié ✓')).catch(() => alert('Copie impossible : sélectionnez le texte et copiez-le à la main.')); };
+    cp('#pw-cp1', pw); cp('#pw-cp', msg);
+  }
+  function showExists(email) {
+    const d = popup(`<h2 id="pw-t">Accès donné</h2>
+      <p>Un compte de connexion existait déjà pour <b>${esc(email)}</b> : son accès à l’application est enregistré, et son mot de passe actuel est conservé.</p>
+      <p class="m">S’il ne le connaît pas (ou plus), générez-en un nouveau provisoire.</p>
+      <div class="acts"><button type="button" class="s" data-close>Fermer</button><button type="button" id="pw-rs">Générer un mot de passe provisoire</button></div>`);
+    d.querySelector('#pw-rs').onclick = async e => {
+      e.target.disabled = true;
+      try { const r = await fn({ action: 'reset', email }); showPw(email, r.password, 'Nouveau mot de passe'); }
+      catch (x) { e.target.disabled = false; alert('Impossible : ' + x.message); }
+    };
+  }
+  function showManual(email, why) {
+    popup(`<h2 class="ko" id="pw-t">Compte non créé</h2>
+      <p>L’accès de <b>${esc(email)}</b> est enregistré, mais le <b>compte de connexion n’a pas pu être créé automatiquement</b> : ${esc(why)}.</p>
+      <p>Réessayez dans un instant avec le bouton <b>« Créer le compte »</b> sur sa ligne. Sinon, créez-le dans Supabase : <i>Authentication → Users → Add user</i>, avec <b>Auto Confirm User</b> coché.</p>
+      <div class="acts"><button type="button" data-close>Fermer</button></div>`);
   }
   members();
 
@@ -59,14 +86,18 @@
     const email = $('#a-e').value.trim().toLowerCase(), name = $('#a-n').value.trim(), role = $('#a-r').value, password = $('#a-p').value.trim();
     const btn = $('#a-go'); btn.disabled = true;
     try {
-      if (FN) {
-        const r = await fn({ action: 'create', email, name, role, password: password || undefined });
-        if (r.created) showPw(email, r.password, 'Accès créé');
-        else { $('#pwbox').hidden = false; $('#pwbox').innerHTML = '<b>Accès donné.</b> Un compte existait déjà pour ' + esc(email) + ' : son mot de passe actuel est conservé (bouton « Nouveau mot de passe » si besoin).'; }
-      } else {
+      // Toujours tenter la fonction (elle peut avoir été momentanément indisponible) ; repli seulement si elle échoue.
+      let r = null, why = '';
+      try { r = await fn({ action: 'create', email, name, role, password: password || undefined }); }
+      catch (x) { if (!x.infra) throw x; why = x.message; }
+      if (r && r.created) showPw(email, r.password, 'Accès créé');
+      else if (r) showExists(email);
+      else {
         const { error } = await sb.from('members').upsert({ email, role, name, added: Date.now() });
         if (error) throw error;
+        showManual(email, why);
       }
+      FN = true;
       $('#add').reset(); members();
     } catch (x) { alert('Création impossible : ' + x.message); }
     finally { btn.disabled = false; }
@@ -81,8 +112,8 @@
     try {
       if (d.rm) {
         if (!confirm('Supprimer définitivement l’accès ET le compte de ' + d.rm + ' ?')) return;
-        if (FN) await fn({ action: 'delete', email: d.rm });
-        else { const { error } = await sb.from('members').delete().eq('email', d.rm); if (error) throw error; }
+        try { await fn({ action: 'delete', email: d.rm }); }
+        catch (x) { if (!x.infra) throw x; const { error } = await sb.from('members').delete().eq('email', d.rm); if (error) throw error; alert('Accès retiré. Le compte de connexion n’a pas pu être supprimé automatiquement : supprimez-le dans Supabase (Authentication → Users).'); }
         members();
       } else if (d.rs) {
         if (!confirm('Générer un nouveau mot de passe provisoire pour ' + d.rs + ' ? L’ancien ne fonctionnera plus.')) return;
@@ -90,7 +121,7 @@
       } else if (d.mk) {
         const m = (await sb.from('members').select('*').eq('email', d.mk).maybeSingle()).data || {};
         const r = await fn({ action: 'create', email: d.mk, name: m.name, role: m.role || 'staff' });
-        if (r.password) showPw(d.mk, r.password, 'Compte créé'); members();
+        if (r.created) showPw(d.mk, r.password, 'Compte créé'); else showExists(d.mk); members();
       }
     } catch (x) { alert(x.message); }
   });
