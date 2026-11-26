@@ -165,3 +165,154 @@
     BF = {}; save(); redraw();
   });
 })();
+
+/* ---------- Paramètres → Utilisateurs : comptes de connexion Supabase ----------
+   Dans l'app d'origine (claude.ai), « + Ajouter par e-mail » créait seulement une fiche
+   « fict_… » : les gens se connectaient avec leur compte claude.ai. Ici, chaque personne
+   a besoin d'un compte de connexion Supabase. On branche donc cet écran sur la fonction
+   de gestion des comptes (admin seulement) :
+     - « + Ajouter par e-mail » crée aussi le compte et affiche le mot de passe provisoire ;
+     - la fiche d'un utilisateur propose « Créer / réinitialiser l'accès de connexion » ;
+     - la corbeille propose de supprimer aussi le compte de connexion ;
+     - à sa 1re connexion, la personne récupère la catégorie et les droits réglés
+       sur sa fiche provisoire (fiche « fict_… » au même e-mail). */
+(function () {
+  'use strict';
+  const isAdmin = () => { try { return !!ADMIN && MODE !== 'cf'; } catch (_) { return false; } };
+  const fnName = () => (window.SUPABASE_CONFIG && window.SUPABASE_CONFIG.adminFunction) || 'admin-users';
+  const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const okMail = m => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m);
+  const pend = () => { try { return PEND.size > 0; } catch (_) { return false; } };
+
+  async function call(body) {
+    const { data, error } = await PCRT.sb.functions.invoke(fnName(), { body });
+    if (error) {
+      let m = error.message, st = error.context && error.context.status;
+      try { const j = await error.context.json(); m = j.error || j.message || m; } catch (_) {}
+      if (st === 404) m = 'fonction de gestion des comptes introuvable (voir GUIDE.md, étape 6 bis)';
+      else if (/Failed to send|Relay|Fetch/i.test(error.name + ' ' + m)) m = 'fonction de gestion des comptes injoignable pour le moment, réessayez';
+      throw new Error(m);
+    }
+    return data;
+  }
+
+  // ---- fenêtre pop-up ----
+  if (!document.getElementById('pcxpw-css')) {
+    const st = document.createElement('style'); st.id = 'pcxpw-css';
+    st.textContent = `#pcxpw{width:min(520px,94vw);border:1px solid var(--ln);border-radius:10px;padding:24px 26px;background:var(--sf);color:var(--ink);font:14px/1.55 Poppins,system-ui,sans-serif}#pcxpw::backdrop{background:rgba(11,37,48,.5)}
+#pcxpw h2{margin:0 0 10px;font-size:19px}#pcxpw h2.ok{color:var(--done)}#pcxpw h2.ko{color:var(--ko)}
+#pcxpw .pw{display:block;margin:10px 0 14px;padding:14px;border:1px dashed var(--done);border-radius:8px;text-align:center;font:600 22px ui-monospace,monospace;letter-spacing:1px;user-select:all}
+#pcxpw .acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:14px}
+.pcxacc{margin:14px 0 0;padding:12px 14px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}.pcxacc p{margin:0 0 8px}`;
+    document.head.appendChild(st);
+  }
+  function popup(html) {
+    let d = document.getElementById('pcxpw');
+    if (!d) { d = document.createElement('dialog'); d.id = 'pcxpw'; document.body.appendChild(d); }
+    d.innerHTML = html;
+    if (!d.open) d.showModal();
+    d.querySelectorAll('[data-pcx-close]').forEach(b => (b.onclick = () => d.close()));
+    return d;
+  }
+  function showPw(email, pw, title) {
+    const site = location.origin + '/';
+    const msg = `Bonjour,\n\nVotre accès à Planet’Claim (suivi des sinistres) est prêt.\nAdresse : ${site}\nIdentifiant : ${email}\nMot de passe provisoire : ${pw}\n\nMerci de le changer dès la première connexion (bouton « Mot de passe » en bas à gauche).`;
+    const d = popup(`<h2 class="ok">✓ ${e(title)}</h2><p>${e(email)}</p><p class="m" style="margin:0">Mot de passe provisoire :</p>
+<code class="pw" id="pcxpw-v">${e(pw)}</code>
+<p class="m">Il ne sera plus affiché après fermeture. Envoyez l’adresse par e-mail et le mot de passe par un autre canal (SMS, téléphone). La personne le change au premier usage (bouton « Mot de passe » en bas à gauche).</p>${pend() ? '<p style="background:var(--ac2);padding:8px 10px;border-radius:6px;margin:0">Après fermeture, cliquez sur <b>ENREGISTRER</b> en bas de l’écran pour ajouter sa fiche à la liste des utilisateurs.</p>' : ''}
+<div class="acts"><button type="button" class="keep" id="pcxpw-c1">Copier le mot de passe</button><button type="button" class="keep" id="pcxpw-c2">Copier le message à envoyer</button><button type="button" class="p" data-pcx-close>J’ai noté, fermer</button></div>`);
+    const cp = (id, t) => { d.querySelector(id).onclick = ev => navigator.clipboard.writeText(t).then(() => (ev.target.textContent = 'Copié ✓')).catch(() => alert('Copie impossible : sélectionnez le texte et copiez-le à la main.')); };
+    cp('#pcxpw-c1', pw); cp('#pcxpw-c2', msg);
+  }
+  function showExists(email) {
+    const d = popup(`<h2>Compte déjà existant</h2><p>Un compte de connexion existe déjà pour <b>${e(email)}</b> : son accès est enregistré et son mot de passe actuel est conservé.</p>
+<p class="m">S’il ne le connaît pas (ou plus), générez-en un nouveau provisoire.</p>
+<div class="acts"><button type="button" class="keep" data-pcx-close>Fermer</button><button type="button" class="p" id="pcxpw-rs">Générer un mot de passe provisoire</button></div>`);
+    d.querySelector('#pcxpw-rs').onclick = async ev => {
+      ev.target.disabled = true;
+      try { const r = await call({ action: 'reset', email }); showPw(email, r.password, 'Nouveau mot de passe'); }
+      catch (x) { ev.target.disabled = false; alert('Impossible : ' + x.message); }
+    };
+  }
+  function showFail(email, why) {
+    popup(`<h2 class="ko">Compte de connexion non créé</h2><p><b>${e(email)}</b> est ajouté à la liste, mais son compte de connexion n’a pas pu être créé : ${e(why)}.</p>
+<p>Ouvrez sa fiche (clic sur sa ligne) et utilisez <b>« Créer l’accès de connexion »</b> pour réessayer.</p><div class="acts"><button type="button" class="p" data-pcx-close>Fermer</button></div>`);
+  }
+  async function ensureAccount(email, name) {
+    const r = await call({ action: 'create', email, name: name || '', role: 'staff' });
+    if (r.created) showPw(email, r.password, 'Accès créé'); else showExists(email);
+  }
+
+  // ---- « + Ajouter par e-mail » : crée aussi le compte (l'app ajoute la fiche juste après) ----
+  document.addEventListener('click', ev => {
+    if (!ev.target || ev.target.id !== 'pm-fadd' || !isAdmin()) return;
+    const em = ((document.getElementById('pm-ne') || {}).value || '').trim().toLowerCase();
+    if (!okMail(em)) return; // l'app affiche déjà « Saisissez un e-mail valide »
+    ensureAccount(em, '').catch(x => showFail(em, x.message));
+  }, true);
+
+  // ---- fiche utilisateur : bouton « Créer / réinitialiser l'accès de connexion » ----
+  function editorButtons() {
+    if (!isAdmin()) return;
+    document.querySelectorAll('.pced[data-pid]').forEach(p => {
+      if (p.querySelector('.pcxacc')) return;
+      const id = p.dataset.pid; let me = '';
+      try { if (id === ME.id) return; me = (TEAM[id] || {}).email || ''; } catch (_) { return; }
+      const box = document.createElement('div'); box.className = 'pcxacc';
+      box.innerHTML = `<p><b>Accès de connexion</b><br><span class="m">Crée son compte Supabase s’il n’existe pas, sinon propose un nouveau mot de passe provisoire.</span></p><button type="button" class="p" data-pcxacc="${e(id)}">Créer / réinitialiser l’accès de connexion</button>`;
+      const col = p.querySelector('.pccols > div') || p; col.appendChild(box);
+      if (!me) box.querySelector('button').title = 'Renseignez d’abord son e-mail et enregistrez';
+    });
+  }
+  document.addEventListener('click', async ev => {
+    const b = ev.target.closest && ev.target.closest('[data-pcxacc]'); if (!b) return;
+    const id = b.dataset.pcxacc, inp = document.querySelector('[data-fe="' + id + '"]');
+    let tm = {}; try { tm = TEAM[id] || {}; } catch (_) {}
+    const em = ((inp && inp.value) || tm.email || '').trim().toLowerCase();
+    if (!okMail(em)) return alert('Renseignez un e-mail valide pour cet utilisateur.');
+    b.disabled = true;
+    try { await ensureAccount(em, tm.name || ''); } catch (x) { alert('Impossible : ' + x.message); } finally { b.disabled = false; }
+  });
+
+  // ---- corbeille : proposer de supprimer aussi le compte de connexion ----
+  document.addEventListener('click', ev => {
+    const b = ev.target.closest && ev.target.closest('[data-fdel]'); if (!b || !isAdmin()) return;
+    let em = ''; try { em = String((TEAM[b.dataset.fdel] || {}).email || '').trim().toLowerCase(); } catch (_) {}
+    if (!okMail(em) || em === (PCRT.session() || {}).email) return;
+    if (confirm('Supprimer aussi le compte de connexion de ' + em + ' ?\n\nOK : la personne ne pourra plus se connecter.\nAnnuler : elle est seulement retirée de cette liste.'))
+      call({ action: 'delete', email: em }).catch(x => alert('Compte de connexion non supprimé : ' + x.message));
+  }, true);
+
+  // ---- texte d'aide de l'app d'origine (parlait du partage claude.ai) ----
+  function helpText() {
+    const s = document.querySelector('#pcusers .pcbar.pcbl .m');
+    if (s && !s.dataset.pcx) { s.dataset.pcx = '1'; s.textContent = '« + Ajouter par e-mail » crée la fiche ET le compte de connexion (mot de passe provisoire à communiquer). Attribuez ensuite une catégorie à chacun.'; }
+  }
+
+  let t = null;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(() => { editorButtons(); helpText(); }, 40); })
+    .observe(document.body, { subtree: true, childList: true });
+
+  // ---- 1re connexion : reprendre la catégorie/les droits de la fiche provisoire au même e-mail ----
+  (async () => {
+    if (!window.PCRT) return;
+    const S = await PCRT.ready;
+    if (!S || S.role === 'cf') return;
+    let db; try { db = await claude.use('db'); } catch (_) { return; }
+    for (let i = 0; i < 60; i++) { try { if (TEAM && Object.keys(TEAM).length && PERMS && PERMS.users) break; } catch (_) {} await new Promise(r => setTimeout(r, 500)); }
+    let fid, P, tm;
+    try {
+      fid = Object.keys(TEAM).find(k => k.indexOf('fict_') === 0 && String((TEAM[k] || {}).email || '').trim().toLowerCase() === S.email);
+      if (!fid) return;
+      P = JSON.parse(JSON.stringify(PERMS)); tm = TEAM[fid] || {};
+    } catch (_) { return; }
+    try {
+      if (P.users && P.users[fid]) { if (!P.users[S.uid]) P.users[S.uid] = P.users[fid]; delete P.users[fid]; await db.doc('config/perms').set(P); }
+      const cur = (await db.doc('team/' + S.uid).get()).data() || {};
+      const o = { ...tm, ...cur, id: S.uid, email: tm.email || cur.email || S.email, name: cur.name || tm.name || '', added: tm.added || cur.added || Date.now(), seen: Date.now() };
+      delete o.fict;
+      await db.doc('team/' + S.uid).set(o);
+      await db.doc('team/' + fid).delete();
+    } catch (x) { console.warn('Reprise de la fiche provisoire impossible', x); }
+  })();
+})();

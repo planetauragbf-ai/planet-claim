@@ -111,7 +111,10 @@
     async get() { await ready; return snapDoc(this.col, this.id, await fetchDoc(this.col, this.id)); }
     async set(d) {
       await ready;
-      const data = clone(d == null ? {} : d);
+      let data = clone(d == null ? {} : d);
+      // Fiches équipe : l'app réécrit team/<id> avec {id, seen} à chaque connexion ;
+      // on conserve l'e-mail, le nom et la date d'ajout déjà enregistrés.
+      if (this.col === 'team') { const prev = colMap('team').get(this.id); if (prev) data = { ...prev, ...data }; }
       const { error } = await sb.from('docs').upsert({ col: this.col, id: this.id, data, ts: typeof data.ts === 'number' ? data.ts : null, updated_by: SESSION.uid, updated_at: new Date().toISOString() });
       if (error) throw fail(error);
       put(this.col, this.id, data); // affichage immédiat, sans attendre l'écho temps réel
