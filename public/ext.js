@@ -316,3 +316,73 @@
     } catch (x) { console.warn('Reprise de la fiche provisoire impossible', x); }
   })();
 })();
+
+/* ---------- Numéros de dossier cliquables partout ----------
+   Chaque « S_1234 » (n° de dossier) et chaque n° de commande (« Commande 1234 »)
+   affiché dans les pages (tableau de bord, balancier, remboursements, déclarations,
+   historique, statistiques…) devient un lien qui ouvre le dossier dans le panneau de
+   droite, sans quitter la page en cours. Les liens « data-open » de l'app aussi. */
+(function () {
+  'use strict';
+  const SKIP = 'input,textarea,select,option,button,a,script,style,code,.pcxid,#dr,#pcrtg,#pcxpw,svg';
+  const RX = /\bS_\d{2,7}\b|(?:\b[Cc]ommande|\bID(?: commande)?|\bn° de commande)\s*:?\s*(\d{3,7})\b/g;
+  let IDX = null, IDXN = -1;
+  function index() {
+    let L; try { L = D; } catch (_) { return null; }
+    if (IDX && IDXN === L.length) return IDX;
+    const byNum = new Map(), byCmd = new Map(), dup = new Set();
+    L.forEach(d => {
+      if (d.num) byNum.set(String(d.num).trim(), d.id);
+      const c = String(d.cmd || '').replace(/\D/g, '');
+      if (c) { if (byCmd.has(c) && byCmd.get(c) !== d.id) dup.add(c); else byCmd.set(c, d.id); }
+    });
+    dup.forEach(c => byCmd.delete(c)); // commande ambiguë : pas de lien
+    IDX = { byNum, byCmd }; IDXN = L.length; return IDX;
+  }
+  function linkify(root) {
+    const ix = index(); if (!ix || !root) return;
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => (!n.nodeValue || n.nodeValue.length < 4 || !/S_\d|ommande|ID|n° de/.test(n.nodeValue) || (n.parentElement && n.parentElement.closest(SKIP))) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach(n => {
+      const t = n.nodeValue; let m, last = 0, frag = null; RX.lastIndex = 0;
+      while ((m = RX.exec(t))) {
+        let id, s = m.index, txt = m[0];
+        if (m[1]) { id = ix.byCmd.get(m[1]); s = m.index + m[0].lastIndexOf(m[1]); txt = m[1]; }
+        else id = ix.byNum.get(m[0]);
+        if (!id) continue;
+        frag = frag || document.createDocumentFragment();
+        frag.appendChild(document.createTextNode(t.slice(last, s)));
+        const a = document.createElement('a'); a.href = '#'; a.className = 'pcxid'; a.dataset.pcxid = id; a.textContent = txt; a.title = 'Ouvrir le dossier';
+        frag.appendChild(a); last = s + txt.length;
+      }
+      if (frag) { frag.appendChild(document.createTextNode(t.slice(last))); n.parentNode.replaceChild(frag, n); }
+    });
+  }
+  function openDossier(id) {
+    document.querySelectorAll('dialog[open]').forEach(d => { try { d.close(); } catch (_) {} });
+    try {
+      drawer(id);
+      const dr = document.getElementById('dr');
+      if (!dr || dr.hidden || dr.offsetParent === null && getComputedStyle(dr).position !== 'fixed') { go('dossiers'); drawer(id); }
+    } catch (x) { console.warn(x); }
+  }
+  // Clic sur nos liens et sur les liens « Ouvrir le dossier » de l'app : panneau de droite, sans changer de page.
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('[data-pcxid],#v-p a[data-open]');
+    if (!a) return;
+    e.preventDefault(); e.stopPropagation();
+    openDossier(a.dataset.pcxid || a.dataset.open);
+  }, true);
+
+  if (!document.getElementById('pcxid-css')) {
+    const st = document.createElement('style'); st.id = 'pcxid-css';
+    st.textContent = 'a.pcxid{color:inherit;text-decoration:underline;text-decoration-color:var(--tl,#2d92a8);text-decoration-thickness:1.5px;text-underline-offset:2px;cursor:pointer}a.pcxid:hover{color:var(--tl,#2d92a8)}';
+    document.head.appendChild(st);
+  }
+  let t = null;
+  const run = () => { clearTimeout(t); t = setTimeout(() => { linkify(document.getElementById('v-p')); document.querySelectorAll('dialog[open]').forEach(linkify); }, 60); };
+  new MutationObserver(run).observe(document.body, { subtree: true, childList: true });
+  run();
+})();

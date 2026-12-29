@@ -12,6 +12,8 @@ Usage :  python3 scripts/build.py chemin/vers/Suivi_des_sinistres.html
 Le fichier d'origine ne doit pas être versionné (voir .gitignore).
 """
 import json, re, sys, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import patches  # correctifs de calcul (scripts/patches.py)
 
 INJECT = "\n".join([
     '<script src="vendor/supabase-2.45.4.js"></script>',
@@ -49,6 +51,8 @@ def build(src: str) -> str:
 
     # favicon + interdiction d'indexation
     src = src.replace("<title>", '<meta name="robots" content="noindex,nofollow"><link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="apple-touch-icon.png"><title>', 1)
+    # correctifs de calcul (s'arrête si l'un d'eux ne s'applique plus)
+    src = patches.apply(src)
     return src
 
 if __name__ == "__main__":
