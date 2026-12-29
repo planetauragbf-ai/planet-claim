@@ -48,7 +48,7 @@ def build(src: str) -> str:
     src = src[: src.rstrip().rfind("</body>")] + '<script src="ext.js"></script>\n</body></html>\n'
 
     # favicon + interdiction d'indexation
-    src = src.replace("<title>", '<meta name="robots" content="noindex,nofollow"><link rel="icon" href="favicon.svg"><title>', 1)
+    src = src.replace("<title>", '<meta name="robots" content="noindex,nofollow"><link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="apple-touch-icon.png"><title>', 1)
     return src
 
 if __name__ == "__main__":
